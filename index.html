@@ -1595,7 +1595,7 @@ function diagram(exId){
 /* ============================================================
    STATE
    ============================================================ */
-const BUILD = "70";
+const BUILD = "71";
 /* the masthead and Setup show this as v3.4 — one number, formatted on the way out */
 const VERSION = (function(){ const n = String(BUILD).padStart(2, "0");
   return "v" + n.slice(0, -1) + "." + n.slice(-1); })();
@@ -4184,12 +4184,23 @@ function rememberCourse(c){
   save();
 }
 
+/* The search never redraws the screen: that would replace the box being typed
+   in, and the keyboard and caret go with it (the bug before v7.1). Only the
+   list under the box is redrawn, and an answer for something no longer in the
+   box is thrown away, so a slow lookup cannot overwrite a newer one. */
+let courseSeq = 0;
+function drawCourseResults(){
+  const box = document.getElementById("courseResults");
+  if(box) box.innerHTML = courseResults(box.getAttribute("data-ctx") || "");
+}
 async function searchCourses(q){
+  const seq = ++courseSeq;
   courseQ = q; courseErr = "";
   const local = myCourses().filter(c => c.name.toLowerCase().indexOf(q.toLowerCase()) !== -1)
                            .map(c => ({id:"local:" + c.name, name:c.name, city:c.city || "", state:c.state || "", local:true}));
-  if(q.length < 3){ courseHits = local; render(); return; }
-  courseHits = local; courseBusy = true; render();
+  if(q.length < 3){ courseHits = local; courseBusy = false; drawCourseResults(); return; }
+  courseHits = local; courseBusy = true; drawCourseResults();
+  let hits = local, err = "";
   try{
     const r = await fetch(GOLF_API + "/courses/search?q=" + encodeURIComponent(q));
     if(!r.ok) throw new Error("lookup failed");
@@ -4197,11 +4208,13 @@ async function searchCourses(q){
     const remote = (d.courses || []).slice(0, 8)
       .filter(c => !local.some(l => l.name.toLowerCase() === c.name.toLowerCase()))
       .map(c => ({id:c.id, name:c.name, city:c.city || "", state:c.state || "", par:c.par}));
-    courseHits = local.concat(remote);
+    hits = local.concat(remote);
   }catch(e){
-    courseErr = "Could not reach the course lookup. You can still type it in.";
+    err = "Could not reach the course lookup. You can still type it in.";
   }
-  courseBusy = false; render();
+  if(seq !== courseSeq) return;   /* typed on since: a newer search owns the list */
+  courseHits = hits; courseErr = err; courseBusy = false;
+  drawCourseResults();
 }
 
 async function pickCourse(entry, hit, ctx){
@@ -4229,6 +4242,22 @@ async function pickCourse(entry, hit, ctx){
   save(); render();
 }
 
+/* everything under the course box: redrawn on its own while typing */
+function courseResults(ctx){
+  return (courseBusy ? '<p class="lede" style="font-size:12px;margin:0 0 8px">Looking…</p>' : "") +
+    (courseErr ? '<div class="warn">' + esc(courseErr) + '</div>' : "") +
+    (courseHits.length
+      ? '<div class="hits">' + courseHits.map((c,i)=>
+          '<button class="hit" data-coursepick="' + i + ':' + ctx + '">' +
+            '<b>' + esc(c.name) + '</b>' +
+            '<span>' + esc([c.city, c.state].filter(Boolean).join(", ")) +
+            (c.local ? " · played before" : "") + '</span></button>').join("") + '</div>'
+      : "") +
+    (courseQ.length >= 3 && !courseBusy
+      ? '<button class="mini" data-courseown="' + ctx + '">Use “' + esc(courseQ) + '” as typed</button>'
+      : "");
+}
+
 function golfBlock(entry, ctx){
   const m = entry.meta || (entry.meta = {});
   let out = "";
@@ -4236,19 +4265,8 @@ function golfBlock(entry, ctx){
   /* the course is required — nothing else appears until one is chosen */
   if(!m.course){
     out += '<p class="eyebrow">Course · required</p>' +
-      '<input class="pick" data-coursesearch="' + ctx + '" placeholder="Start typing a course name" value="' + esc(courseQ) + '" autocomplete="off">' +
-      (courseBusy ? '<p class="lede" style="font-size:12px;margin:0 0 8px">Looking…</p>' : "") +
-      (courseErr ? '<div class="warn">' + esc(courseErr) + '</div>' : "") +
-      (courseHits.length
-        ? '<div class="hits">' + courseHits.map((c,i)=>
-            '<button class="hit" data-coursepick="' + i + ':' + ctx + '">' +
-              '<b>' + esc(c.name) + '</b>' +
-              '<span>' + esc([c.city, c.state].filter(Boolean).join(", ")) +
-              (c.local ? " · played before" : "") + '</span></button>').join("") + '</div>'
-        : "") +
-      (courseQ.length >= 3 && !courseBusy
-        ? '<button class="mini" data-courseown="' + ctx + '">Use “' + esc(courseQ) + '” as typed</button>'
-        : "") +
+      '<input class="pick" data-coursesearch="' + ctx + '" placeholder="Start typing a course name" value="' + esc(courseQ) + '" autocomplete="off" autocorrect="off" spellcheck="false">' +
+      '<div id="courseResults" data-ctx="' + ctx + '">' + courseResults(ctx) + '</div>' +
       '<p class="lede" style="font-size:12px;margin-top:10px">Pick the course and the tees, and the par comes with it.</p>';
     return out;
   }
