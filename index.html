@@ -242,6 +242,10 @@ h2.head{
   background:var(--paper-2);border-radius:2px;padding:8px;
 }
 .set.done{background:var(--orange-pale)}
+/* a second line belonging to the set above it: the rowing intervals' metres */
+.set-more{margin-top:-8px;padding-top:0}
+.set-more::after{content:"";flex:0 0 44px}
+.set-more .unit{white-space:nowrap}
 .set-n{
   font-family:var(--mono);font-size:12px;font-weight:600;color:var(--slate);
   width:20px;flex:0 0 20px;text-align:center;
@@ -672,6 +676,7 @@ button.tile:active{transform:translateY(2px)}
 .kits button span{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;font-weight:400}
 .kits button.on{background:var(--ink);color:var(--paper)}
 .kits button.on span{color:#9A9384}
+.kits.machines{grid-template-columns:repeat(2,minmax(0,1fr))}
 .kit-tag{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;
   color:var(--orange-deep);background:var(--orange-pale);padding:3px 7px;border-radius:2px;margin:0 0 8px}
 .hold{background:var(--paper-2);border-radius:11px;padding:12px;margin:12px 0 0;font-size:13px;line-height:1.5;
@@ -1157,17 +1162,17 @@ const DELOAD_EVERY = 16;  // sessions between deloads
 const EXTRAS = [
   {id:"x-run",     name:"Run",                    cat:"Aerobic — steady",   profile:"distance", tile:true},
   {id:"x-cycle",   name:"Bike",                   cat:"Aerobic — steady",   profile:"distance", tile:true},
-  {id:"x-row-erg", name:"Row",                    cat:"Aerobic — steady",   profile:"distance", tile:true},
+  {id:"x-row-erg", name:"Row",                    cat:"Aerobic — steady",   profile:"row",      tile:true},
   {id:"x-swim",    name:"Swim",                   cat:"Aerobic — steady",   profile:"distance", hidden:true},
   {id:"x-walk",    name:"Walk",                   cat:"Aerobic — steady",   profile:"distance", tile:true},
   {id:"x-spin",    name:"Exercise bike",          cat:"Aerobic — steady",   profile:"duration", hidden:true},
   {id:"x-skip",    name:"Skipping",               cat:"Aerobic — steady",   profile:"duration", hidden:true},
 
-  {id:"x-xcski",     name:"Cross-country ski",      cat:"Aerobic — steady",   profile:"distance", tile:true},
+  {id:"x-xcski",     name:"Ski machine",            cat:"Aerobic — steady",   profile:"duration", tile:true},
   {id:"x-cycle-int", name:"Bike intervals",         cat:"Aerobic — intervals", profile:"intervals", tile:true},
   {id:"x-run-int",   name:"Run intervals",          cat:"Aerobic — intervals", profile:"intervals", tile:true},
-  {id:"x-xcski-int", name:"XC ski intervals",       cat:"Aerobic — intervals", profile:"intervals", tile:true},
-  {id:"x-row-int",   name:"Row intervals",          cat:"Aerobic — intervals", profile:"intervals", tile:true},
+  {id:"x-xcski-int", name:"Ski machine intervals",  cat:"Aerobic — intervals", profile:"intervals", tile:true},
+  {id:"x-row-int",   name:"Row intervals",          cat:"Aerobic — intervals", profile:"rowint",    tile:true},
   {id:"x-intervals", name:"Bike or rower intervals", cat:"Aerobic — intervals", profile:"intervals", hidden:true},
   {id:"x-hill",      name:"Hill sprints",            cat:"Aerobic — intervals", profile:"intervals", hidden:true},
   {id:"x-shuttle",   name:"Shuttle runs",            cat:"Aerobic — intervals", profile:"intervals", hidden:true},
@@ -1232,8 +1237,64 @@ const PROFILES = {
     label:"Weight & reps", setLabel:"set",
     a:{unit:()=>S.units, step:null, def:0},
     b:{unit:()=>"reps", step:1, def:10}
+  },
+  /* the rowing machine (v7.0): metres as the monitor shows them, pace per
+     500 m, and which machine. Built-in only, so never offered in the Library. */
+  row:{
+    label:"Metres & time", setLabel:"piece", builtIn:true,
+    a:{unit:()=>"m", step:100, def:5000},
+    b:{unit:()=>"min", step:1, def:30},
+    pace500:true, machine:true, where:"Where", feel:["Hard","OK","Good"]
+  },
+  rowint:{
+    label:"Rounds, time & metres", setLabel:"block", builtIn:true,
+    a:{unit:()=>"rounds", step:1, def:8},
+    b:{unit:()=>"min", step:1, def:20},
+    c:{unit:()=>"m total", step:100, def:4000},
+    machine:true, where:"Where", feel:["Hard","OK","Good"]
   }
 };
+
+/* the two rowing machines; the first is the default until one has been used */
+const MACHINES = [["c2","Concept2","PM5 monitor"], ["wr","WaterRower","water tank"]];
+function machineName(id){ const m = MACHINES.find(x => x[0] === id); return m ? m[1] : ""; }
+function lastMachine(){
+  for(let i = S.history.length - 1; i >= 0; i--){
+    const e = (S.history[i].entries || []).find(x => x.meta && MACHINES.some(m => m[0] === x.meta.machine));
+    if(e) return e.meta.machine;
+  }
+  return MACHINES[0][0];
+}
+
+/* Activities whose fields changed in v7.0. A record keeps the profile it was
+   logged under, so anything logged before keeps rendering with the fields it
+   was logged with: the old row in km, the old ski with a distance. Stored
+   records are never rewritten. */
+const PROFILE_SINCE_70 = {"x-row-erg":"row", "x-row-int":"rowint", "x-xcski":"duration"};
+const PROFILE_BEFORE_70 = {"x-row-erg":"distance", "x-row-int":"intervals", "x-xcski":"distance"};
+function legacyProfile(entry){
+  if(!entry || !entry.sets) return null;
+  const now = PROFILE_SINCE_70[entry.exId];
+  if(!now || entry.profile === now) return null;
+  return PROFILE_BEFORE_70[entry.exId];
+}
+/* an entry's sets in today's units: an old row's km become metres, an old
+   ski's minutes move to where a time-only activity keeps them */
+function setsNow(entry, sets){
+  const old = legacyProfile(entry);
+  if(entry && old === "distance" && entry.exId === "x-row-erg")
+    return sets.map(s => Object.assign({}, s, {w: Math.round((Number(s.w)||0) * 1000)}));
+  if(entry && old === "distance" && entry.exId === "x-xcski")
+    return sets.map(s => Object.assign({}, s, {w: Number(s.r)||0, r: 0}));
+  return sets;
+}
+function pace500(sets){
+  const m = sets.reduce((n,s)=> n + (Number(s.w)||0), 0);
+  const min = sets.reduce((n,s)=> n + (Number(s.r)||0), 0);
+  if(!m || !min) return "";
+  const secs = Math.round(min * 60 * 500 / m);
+  return Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2,"0") + " /500m";
+}
 
 /* history written before profiles existed used three fixed tracks */
 const TRACK_TO_PROFILE = {load:"strength", time:"duration", distance:"distance"};
@@ -1534,7 +1595,7 @@ function diagram(exId){
 /* ============================================================
    STATE
    ============================================================ */
-const BUILD = "69";
+const BUILD = "70";
 /* the masthead and Setup show this as v3.4 — one number, formatted on the way out */
 const VERSION = (function(){ const n = String(BUILD).padStart(2, "0");
   return "v" + n.slice(0, -1) + "." + n.slice(-1); })();
@@ -1600,6 +1661,12 @@ function userKey(){ return UID ? KEY + ":" + UID : KEY; }
    its place in the programme, which is unique and survives a reopen. An open
    session has no place in the programme, so it goes by the day, the activity
    and the shape of what was logged. */
+/* the rowing intervals' total metres (v7.0) travel with a set only where one was kept */
+function withM(from, to){
+  if(from && from.m !== undefined && from.m !== null && from.m !== "") to.m = Number(from.m) || 0;
+  return to;
+}
+
 function sessionId(rec){
   if(!rec) return "?";
   if(rec.key && rec.key !== "X" && typeof rec.index === "number")
@@ -2136,7 +2203,7 @@ function allPerf(exId){
   S.history.forEach(h=>{
     const e = h.entries.find(x => x.exId === exId && x.sets.some(s => s.done));
     if(e){
-      const done = e.sets.filter(s=>s.done);
+      const done = setsNow(e, e.sets.filter(s=>s.done));
       out.push({
         date:h.date,
         ramp:!!h.ramp,
@@ -2325,11 +2392,11 @@ function finishSession(){
       : Math.round((Date.now() - c.startedAt) / 60000),
     entries: c.entries.map(e=>({
       slot:e.slot, exId:e.exId, track:e.track || "load", profile:entryProfile(e), extra:!!e.extra, name:e.name, meta:e.meta || {},
-      sets:e.sets.filter(s=>s.done).map(s=>({w:Number(s.w)||0, r:Number(s.r)||0, done:true})),
+      sets:e.sets.filter(s=>s.done).map(s=> withM(s, {w:Number(s.w)||0, r:Number(s.r)||0, done:true})),
       /* sets you never ticked, kept only so a session finished by mistake can be
          reopened exactly as it was. Nothing reads this except reopenSession —
          stats, progression and the history view all still use `sets`. */
-      pending:e.sets.filter(s=>!s.done).map(s=>({w:Number(s.w)||0, r:Number(s.r)||0}))
+      pending:e.sets.filter(s=>!s.done).map(s=> withM(s, {w:Number(s.w)||0, r:Number(s.r)||0}))
     })).filter(e => e.sets.length || (e.meta && (e.meta.score || e.meta.course)))
   };
   ["kit","rkey","ramp"].forEach(k => { if(rec[k] === undefined) delete rec[k]; });
@@ -2396,8 +2463,8 @@ function reopenSession(idx){
     entries: rec.entries.map(e=>({
       slot:e.slot, exId:e.exId, track:e.track || "load", profile:e.profile,
       extra:!!e.extra, name:e.name, meta:Object.assign({}, e.meta || {}),
-      sets: (e.sets || []).map(x=>({w:x.w, r:x.r, done:true}))
-             .concat((e.pending || []).map(x=>({w:x.w, r:x.r, done:false})))
+      sets: (e.sets || []).map(x=> withM(x, {w:x.w, r:x.r, done:true}))
+             .concat((e.pending || []).map(x=> withM(x, {w:x.w, r:x.r, done:false})))
     }))
   };
   S.history.splice(idx, 1);
@@ -2413,16 +2480,56 @@ function showSummary(rec){ summaryRec = rec; render(); }
 /* ============================================================
    REST TIMER
    ============================================================ */
-function beep(){
+/* The end-of-rest chime. Safari only lets a page make sound from an audio
+   context that was created or resumed inside a tap, so one context is made
+   (or woken) on every tap and kept. The chime at zero then plays through
+   that already-unlocked context. Making a fresh context when the clock ran
+   out, as earlier builds did, was silent on an iPhone, and quiet anywhere
+   else. Nothing can sound while the phone is locked or Ironwork is not on
+   screen: iOS freezes the page. */
+let audioCtx = null;
+function unlockAudio(){
   try{
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    const c = new Ctx();
-    const o = c.createOscillator(), g = c.createGain();
-    o.connect(g); g.connect(c.destination);
-    o.frequency.value = 660; g.gain.value = 0.06;
-    o.start(); o.stop(c.currentTime + 0.18);
+    if(!Ctx) return;
+    if(!audioCtx){
+      audioCtx = new Ctx();
+      /* a silent blip, which is what actually unlocks output on older iOS */
+      const b = audioCtx.createBuffer(1, 1, 22050);
+      const s = audioCtx.createBufferSource();
+      s.buffer = b; s.connect(audioCtx.destination); s.start(0);
+    }
+    if(audioCtx.state === "suspended" && audioCtx.resume) audioCtx.resume();
   }catch(e){}
-  if(navigator.vibrate) navigator.vibrate(200);
+}
+document.addEventListener("click", unlockAudio, true);
+document.addEventListener("touchend", unlockAudio, true);
+
+/* three rising notes, about a second, loud enough to hear across the garage */
+const CHIME = [[880, 0], [1175, 0.22], [1568, 0.44]];
+let chimes = 0;   /* counted, so the tests can see it rang */
+function beep(){
+  chimes++;
+  try{
+    if(!audioCtx) unlockAudio();
+    const c = audioCtx;
+    if(c){
+      if(c.state === "suspended" && c.resume) c.resume();
+      const t0 = c.currentTime + 0.02;
+      CHIME.forEach(([hz, at])=>{
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = "triangle";
+        o.frequency.value = hz;
+        o.connect(g); g.connect(c.destination);
+        const t = t0 + at;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + (at === 0.44 ? 0.6 : 0.3));
+        o.start(t); o.stop(t + 0.65);
+      });
+    }
+  }catch(e){}
+  if(navigator.vibrate) navigator.vibrate([200, 100, 200]);
 }
 /* The countdown works from an absolute finish time, not by decrementing once a
    second. Phones throttle or suspend timers in a backgrounded tab, so a ticking
@@ -2824,6 +2931,16 @@ function entryHeadline(e){
   if(prof === "golf"){
     return m.score ? {v:Number(m.score), unit:"", word:"score"} : null;
   }
+  /* the rower's headline is metres, old km rows included, so they average together;
+     the ski machine's is time, old distance logs included */
+  if(prof === "row" || (e.exId === "x-row-erg" && legacyProfile(e))){
+    const mt = setsNow(e, e.sets).reduce((n,x)=> n + (Number(x.w)||0), 0);
+    return mt ? {v:mt, unit:"m", word:"distance"} : null;
+  }
+  if(e.exId === "x-xcski" && legacyProfile(e)){
+    const mn = setsNow(e, e.sets).reduce((n,x)=> n + (Number(x.w)||0), 0);
+    return mn ? {v:mn, unit:"min", word:"time"} : null;
+  }
   if(prof === "distance"){
     const km = e.sets.reduce((n,x)=> n + (Number(x.w)||0), 0);
     return km ? {v:km, unit:"km", word:"distance"} : null;
@@ -2924,8 +3041,21 @@ function entryLine(e){
     return (m.score ? m.score + (par ? " (" + vsPar(m.score, par) + ")" : "") : "round") +
       (m.course ? " · " + m.course : "");
   }
+  const mach = m.machine && P.machine ? " · " + machineName(m.machine) : "";
+  /* a row logged in km before v7.0 reads in metres like every row since */
+  if(P.pace500 || (e.exId === "x-row-erg" && legacyProfile(e))){
+    const ss = setsNow(e, e.sets);
+    const mm = ss.reduce((n,x)=> n + (Number(x.w)||0), 0);
+    const mn = ss.reduce((n,x)=> n + (Number(x.r)||0), 0);
+    const p = pace500(ss);
+    return fmt(mm) + " m in " + fmt(mn) + " min" + (p ? " · " + p : "") + mach;
+  }
   const a = e.sets.reduce((n,x)=> n + (Number(x.w)||0), 0);
   const b = e.sets.reduce((n,x)=> n + (Number(x.r)||0), 0);
+  if(P.c){
+    const mt = e.sets.reduce((n,x)=> n + (Number(x.m)||0), 0);
+    return fmt(a) + " rounds in " + fmt(b) + " min" + (mt ? " · " + fmt(mt) + " m" : "") + mach;
+  }
   if(P.pace) return fmt(Math.round(a*10)/10) + " " + P.a.unit() + " in " + fmt(b) + " min · " + paceOf(e);
   if(entryProfile(e) === "strength") return e.sets.length + " sets";
   return fmt(a) + " " + P.a.unit();
@@ -3062,9 +3192,15 @@ function histRows(ei, entry){
       cell("w", si, st.w, P.a) +
       (P.b ? cell("r", si, st.r, P.b) : "") +
       '<button class="tick-btn rm" data-hrmset="' + ei + ':' + si + '" aria-label="Delete">×</button>' +
-    '</div>').join("");
+    '</div>' +
+    (P.c ? '<div class="set set-more"><span class="set-n"></span>' +
+       cell("m", si, st.m === undefined ? 0 : st.m, P.c) + '</div>' : "")).join("");
   if(P.pace){
     const p = paceOf(entry);
+    if(p) out += '<div class="derived">' + p + '</div>';
+  }
+  if(P.pace500){
+    const p = pace500(entry.sets);
     if(p) out += '<div class="derived">' + p + '</div>';
   }
   return out;
@@ -3821,7 +3957,7 @@ const PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12
 const A_TILES = [
   {art:"bike",                 label:"Bike",   steady:"x-cycle",   intervals:"x-cycle-int"},
   {art:"running",              label:"Run",    steady:"x-run",     intervals:"x-run-int"},
-  {art:"cross_country_skiing", label:"XC ski", steady:"x-xcski",   intervals:"x-xcski-int"},
+  {art:"cross_country_skiing", label:"Ski machine", steady:"x-xcski", intervals:"x-xcski-int"},
   {art:"rowing",               label:"Row",    steady:"x-row-erg", intervals:"x-row-int"},
   {art:"walking",              label:"Walk",   id:"x-walk"},
   {art:"golf",                 label:"Golf",   id:"x-golf"},
@@ -3835,10 +3971,10 @@ const A_BLURB = {
   "x-cycle-int":"Hard efforts with recovery between. Records rounds, work and rest.",
   "x-run":"A single continuous run. Records distance and time, pace derived.",
   "x-run-int":"Reps at pace with recovery. Records rounds, work and rest.",
-  "x-xcski":"One continuous ski. Records distance and time.",
+  "x-xcski":"One continuous piece. Records time.",
   "x-xcski-int":"Hard efforts with recovery between. Records rounds, work and rest.",
-  "x-row-erg":"A steady piece on the erg. Records distance and time.",
-  "x-row-int":"Intervals on the erg. Records rounds, work and rest."
+  "x-row-erg":"A steady piece on the erg. Records metres and time.",
+  "x-row-int":"Intervals on the erg. Records rounds, time and metres."
 };
 
 function tileArt(art, px){
@@ -3895,13 +4031,15 @@ function addExtraToSession(exId){
   const tr = f.track;
   const cfg = TRACK[tr];
   const lp = lastPerf(exId);
-  const seed = lp ? lp.entry.sets.filter(s=>s.done).slice(-1)[0] : null;
+  /* the last one logged, in today's units (an old row's km become metres) */
+  const seed = lp ? setsNow(lp.entry, lp.entry.sets.filter(s=>s.done)).slice(-1)[0] : null;
   const P = PROFILES[f.profile] || PROFILES.duration;
   S.current.entries.push({
-    extra:true, exId:exId, name:f.ex.name, track:tr, profile:f.profile, meta:{},
-    sets: P.golf ? [] : [{
+    extra:true, exId:exId, name:f.ex.name, track:tr, profile:f.profile,
+    meta: P.machine ? {machine: lastMachine()} : {},
+    sets: P.golf ? [] : [withM(P.c ? (seed && seed.m !== undefined ? seed : {m: P.c.def}) : {}, {
       w: seed ? seed.w : (P.a ? P.a.def : 0),
-      r: seed ? seed.r : (P.b ? P.b.def : 0), done:false}]
+      r: seed ? seed.r : (P.b ? P.b.def : 0), done:false})]
   });
   addOpen = false;
   save(); render();
@@ -3911,7 +4049,10 @@ function addExtraToSession(exId){
 function entryProfile(entry){
   /* The exercise definition is the authority. An entry logged before a
      profile existed carries a stale one, and would otherwise render with
-     the wrong fields for ever. */
+     the wrong fields for ever. The one exception: an activity whose fields
+     changed in v7.0 keeps the fields it was logged with (legacyProfile). */
+  const old = legacyProfile(entry);
+  if(old) return old;
   const f = findEx(entry.exId);
   if(f && f.ex && f.ex.cat === "Yours"){
     /* One you created. A change made deliberately in the Library is final.
@@ -3967,10 +4108,16 @@ function setRows(entry, rest){
       (bwOnly ? "" : field("w", id, st.w, P.a, exKind)) +
       (P.b ? field("r", id, st.r, P.b, exKind) : "") +
       '<button class="tick-btn" data-done="' + id + ':' + rest + '" aria-label="Mark complete"></button>' +
-    '</div>';
+    '</div>' +
+    (P.c ? '<div class="set set-more ' + (st.done ? "done" : "") + '"><span class="set-n"></span>' +
+       field("m", id, st.m === undefined ? P.c.def : st.m, P.c, exKind) + '</div>' : "");
   });
   if(P.pace){
     const p = paceOf(entry);
+    if(p) out += '<div class="derived">' + p + '</div>';
+  }
+  if(P.pace500){
+    const p = pace500(entry.sets);   /* live from what is entered, as the monitor would */
     if(p) out += '<div class="derived">' + p + '</div>';
   }
   return out;
@@ -3993,6 +4140,14 @@ function metaBlock(entry, ctx){
   /* golf renders its own complete card, including how it went and effort */
   if(P.golf) return golfBlock(entry, ctx);
 
+  if(P.machine){
+    const on = m.machine || lastMachine();
+    out += '<p class="eyebrow" style="margin-top:14px">Machine</p>' +
+      '<div class="kits machines" role="group" aria-label="Machine">' +
+      MACHINES.map(x => '<button data-act="machine:' + x[0] + ':' + ctx + '" class="' + (on === x[0] ? "on" : "") +
+        '" aria-pressed="' + (on === x[0] ? "true" : "false") + '">' + esc(x[1]) + '<span>' + esc(x[2]) + '</span></button>').join("") +
+      '</div>';
+  }
   if(P.where){
     const places = placesUsed().filter(x => x !== m.where);
     out += '<p class="eyebrow" style="margin-top:14px">' + esc(P.where) + '</p>' +
@@ -4201,7 +4356,7 @@ function newExtraForm(){
       : "") +
     '<p class="eyebrow" style="margin-bottom:8px">What gets logged</p>' +
     '<div class="prof-grid">' +
-      Object.keys(PROFILES).map(k=>
+      Object.keys(PROFILES).filter(k => !PROFILES[k].builtIn).map(k=>
         '<button data-newtrack="' + k + '" class="prof' + (newExtra.profile === k ? " on" : "") + '">' +
         esc(PROFILES[k].label) + '</button>'
       ).join("") +
@@ -4539,7 +4694,7 @@ function viewProgress(){
     if(!hist.length) return;
     const name = f ? f.ex.name : "Removed exercise";
     const label = (f && f.slot && SLOT_SESSION[f.slot]) ? SLOT_SESSION[f.slot] : (f ? f.label : "Added");
-    const tr = f ? (f.profile === "distance" ? "distance" : f.profile === "strength" ? "load" : "time") : "load";
+    const tr = f ? (f.profile === "distance" ? "distance" : f.profile === "strength" ? "load" : f.profile === "row" ? "row" : "time") : "load";
     const cur = hist[hist.length - 1], first = hist[0];
 
     let head, sub, series;
@@ -4556,6 +4711,16 @@ function viewProgress(){
         ' · <span class="' + cls + '">' + (d > 0 ? "+" : "") + fmt(d) + ' ' + S.units +
         (hasSingle ? ' one-rep max' : ' heaviest set') + '</span>';
       series = hist.map(x => (hasSingle && x.single !== null) ? x.single : x.top);
+    }else if(tr === "row"){
+      const dist = x => x.sets.reduce((n,s)=> n + (Number(s.w)||0), 0);
+      const mins = x => x.sets.reduce((n,s)=> n + (Number(s.r)||0), 0);
+      const total = hist.reduce((n,x)=> n + dist(x), 0);
+      const p = pace500(cur.sets);
+      head = fmt(dist(cur)) + " m";
+      sub = label + ' · ' + hist.length + ' session' + (hist.length > 1 ? "s" : "") +
+        ' · last ' + fmt(dist(cur)) + ' m in ' + fmt(mins(cur)) + ' min' + (p ? ' · ' + p : '') +
+        ' · <span class="delta-flat">' + fmt(total) + ' m total</span>';
+      series = hist.map(dist);
     }else if(tr === "distance"){
       const dist = x => x.sets.reduce((n,s)=> n + s.w, 0);
       const mins = x => x.sets.reduce((n,s)=> n + s.r, 0);
@@ -4709,7 +4874,7 @@ function viewLibrary(){
           esc((PROFILES[profileOf(x)] || PROFILES.duration).label) + '</span>' +
         (x.cat === "Yours"
           ? '<div class="seg" style="margin:7px 0 4px">' +
-              Object.keys(PROFILES).map(k=>
+              Object.keys(PROFILES).filter(k => !PROFILES[k].builtIn).map(k=>
                 '<button data-setprofile="' + k + ':' + x.id + '" class="' +
                   ((PROFILES[entryProfile({exId:x.id, name:x.name})] === PROFILES[k]) ? "on" : "") + '">' +
                   esc(PROFILES[k].label) + '</button>').join("") +
@@ -4999,14 +5164,15 @@ function handleClick(e){
     const [field, dir, exId, si] = t.dataset.nudge.split(":");
     const entry = S.current.entries.find(x => x.exId === exId);
     const P = PROFILES[entryProfile(entry)] || PROFILES.duration;
-    const cfg = field === "w" ? P.a : P.b;
+    const cfg = field === "w" ? P.a : field === "m" ? P.c : P.b;
     if(!cfg) return;
     const set = entry.sets[Number(si)];
     let st = cfg.step;
     if(st === null){ const f = findEx(exId); st = f && f.ex.kind ? step(f.ex.kind) : 2.5; }
-    const cur = Number(field === "w" ? set.w : set.r) || 0;
+    const key = field === "w" ? "w" : field === "m" ? "m" : "r";
+    const cur = Number(set[key]) || 0;
     const v = Math.max(0, Math.round((cur + Number(dir) * st) / st) * st);
-    if(field === "w") set.w = v; else set.r = v;
+    set[key] = v;
     save(); render(); return;
   }
 
@@ -5020,7 +5186,7 @@ function handleClick(e){
     const entry = S.current.entries.find(x => x.exId === t.dataset.addset);
     const last = entry.sets[entry.sets.length - 1];
     const P = PROFILES[entryProfile(entry)] || PROFILES.duration;
-    entry.sets.push({w: last ? last.w : (P.a ? P.a.def : 0), r: last ? last.r : (P.b ? P.b.def : 0), done:false});
+    entry.sets.push(withM(last || (P.c ? {m: P.c.def} : {}), {w: last ? last.w : (P.a ? P.a.def : 0), r: last ? last.r : (P.b ? P.b.def : 0), done:false}));
     save(); render(); return;
   }
 
@@ -5186,8 +5352,8 @@ function handleClick(e){
       const P = PROFILES[f.profile] || PROFILES.duration;
       h.entries.push({
         slot: f.slot || null, exId: exId, profile: f.profile, track: f.track,
-        extra: !f.slot, name: f.ex.name, meta:{},
-        sets: P.golf ? [] : [{w: P.a ? P.a.def : 0, r: P.b ? P.b.def : 0, done:true}]
+        extra: !f.slot, name: f.ex.name, meta: P.machine ? {machine: lastMachine()} : {},
+        sets: P.golf ? [] : [withM(P.c ? {m: P.c.def} : {}, {w: P.a ? P.a.def : 0, r: P.b ? P.b.def : 0, done:true})]
       });
       histAdd = false;
       save(); render();
@@ -5205,21 +5371,23 @@ function handleClick(e){
     const [field, dir, ei, si] = t.dataset.hnudge.split(":");
     const entry = S.history[histIdx].entries[Number(ei)];
     const P = PROFILES[entryProfile(entry)] || PROFILES.duration;
-    const cfg = field === "w" ? P.a : P.b;
+    const cfg = field === "w" ? P.a : field === "m" ? P.c : P.b;
     if(!cfg) return;
     const set = entry.sets[Number(si)];
     let st = cfg.step;
     if(st === null){ const f = findEx(entry.exId); st = f && f.ex.kind ? step(f.ex.kind) : 2.5; }
-    const cur = Number(set[field === "w" ? "w" : "r"]) || 0;
+    const key = field === "w" ? "w" : field === "m" ? "m" : "r";
+    const cur = Number(set[key]) || 0;
     const v = Math.max(0, Math.round((cur + Number(dir)*st) / st) * st);
-    if(field === "w") set.w = v; else set.r = v;
+    set[key] = v;
     save(); render(); return;
   }
 
   if(t.dataset.haddset){
     const entry = S.history[histIdx].entries[Number(t.dataset.haddset)];
     const last = entry.sets[entry.sets.length - 1];
-    entry.sets.push({w: last ? last.w : 0, r: last ? last.r : 0, done:true});
+    const HP = PROFILES[entryProfile(entry)] || PROFILES.duration;
+    entry.sets.push(withM(last || (HP.c ? {m: HP.c.def} : {}), {w: last ? last.w : 0, r: last ? last.r : 0, done:true}));
     save(); render(); return;
   }
 
@@ -5277,6 +5445,15 @@ function handleClick(e){
   if(t.dataset.bar){ S.bar = Math.max(0, S.bar + Number(t.dataset.bar) * 2.5); save(); render(); return; }
 
   const act = t.dataset.act;
+  /* which rowing machine: machine:<id>:<ctx>, ctx being cur:<exId> or hist:<n> */
+  if(act.indexOf("machine:") === 0){
+    const bits = act.split(":");
+    const e = ctxEntry(bits.slice(2).join(":"));
+    if(e && MACHINES.some(m => m[0] === bits[1])){
+      e.meta = e.meta || {}; e.meta.machine = bits[1]; save(); render();
+    }
+    return;
+  }
   if(act.indexOf("kit:") === 0){
     const k = act.slice(4);
     if(k === "home" || kitInfo(k)) kit = k;

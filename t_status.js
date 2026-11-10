@@ -16,7 +16,7 @@ function cacheFirstCloud(docs, opts){
   const api = {
     docs: docs, writes: 0, probes: 0, cbs: [],
     async get(uid){
-      if(opts.readFails) throw Object.assign(new Error("denied"), {code:"permission-denied"});
+      if(opts.readFails || api.refusing) throw Object.assign(new Error("denied"), {code:"permission-denied"});
       return docs[uid] ? JSON.parse(JSON.stringify(docs[uid].state)) : null;
     },
     async set(uid, state){
@@ -38,7 +38,13 @@ function cacheFirstCloud(docs, opts){
     },
     async probe(uid){
       api.probes++;
-      if(opts.probeRead) return {online:true, read: opts.probeRead, write: opts.probeWrite || "ok"};
+      /* rules that refuse the probe refuse every read from then on — the app's
+         healing loop re-reads the account, and a fake that let that read
+         through would (rightly) be taken as being back online */
+      if(opts.probeRead){
+        if(/permission/.test(opts.probeRead)) api.refusing = true;
+        return {online:true, read: opts.probeRead, write: opts.probeWrite || "ok"};
+      }
       const d = docs[uid];
       return {online:true, read:"ok", exists:!!d, count: d ? (d.state.history||[]).length : 0,
               write: opts.probeWrite || "ok", updatedAt: d ? d.updatedAt : 0, device: d ? d.device : ""};
