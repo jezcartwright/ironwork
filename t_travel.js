@@ -283,16 +283,40 @@ console.log("\n9. the rhythm grid after a trip");
   st.history.push(home(40, 0));
   st.sessionIndex = 41; st.roadIndex = 4;
   const b = await signedIn(st);
-  const box = b.qa('#view .rgrid .rbx').find(x => /on the road/.test(x.textContent));
+  /* v7.2: the box after the trip is simply on time, with no road note; the
+     Road tile carries the dates instead */
+  const after = b.g("shortDate(recDay(S.history[S.history.length - 1]))");
+  const box = b.qa('#view .rgrid .rbx').find(x => x.textContent.indexOf(after) === 0);
   ok("the session after the trip is not late", !!box && box.classList.contains("on"), box ? box.className : "none");
-  ok("it says how many on the road", !!box && /4 on the road/.test(box.textContent), box && box.textContent);
+  ok("and reads as a plain date, with no road note", !!box && box.textContent === after, box && box.textContent);
+  ok("no box anywhere mentions the road", !b.qa('#view .rgrid .rbx').some(x => /on the road/.test(x.textContent)));
   ok("no box says +8 days", !b.qa('#view .rgrid .rbx').some(x => /\+8 days/.test(x.textContent)));
   const tile = b.q('#view .rgrid [data-act="roadList"]');
-  ok("a Road tile in the alongside row", !!tile && /Road 4/.test(tile.textContent), tile && tile.textContent);
+  const latest = b.g("shortDate(recDay(S.history.filter(isRoad).slice(-1)[0]))");
+  ok("the Road tile shows the latest road date and how many others", !!tile && tile.textContent === latest + " +3",
+     tile && tile.textContent);
+  ok("and says so in full for VoiceOver", !!tile && tile.getAttribute("aria-label") === "4 road sessions, the latest on " + latest,
+     tile && tile.getAttribute("aria-label"));
   b.click(tile);
   ok("it opens the road sessions", b.g("histFilter") === "road" && b.qa('#view [data-hopen]').length === 4,
      b.qa('#view [data-hopen]').length + " rows");
   ok("with no NaN", b.v().indexOf("NaN") === -1);
+  b.win.close();
+}
+{
+  /* Jez's Dec 14 → road Dec 16 → home Dec 17: one road session in the gap */
+  const st = homeState(39, 3);
+  st.history.push(road(0, "A", "db", 1));
+  st.history.push(home(39, 0)); st.sessionIndex = 40; st.roadIndex = 1;
+  const b = await signedIn(st);
+  const today = b.g("shortDate(dayKey(new Date()))");
+  const yday  = b.g("shortDate(recDay(S.history.filter(isRoad)[0]))");
+  const box = b.qa('#view .rgrid .rbx').find(x => x.textContent.indexOf(today) === 0);
+  ok("today's home session is a plain, on-time date", !!box && box.classList.contains("on") && box.textContent === today,
+     box && (box.className + " / " + box.textContent));
+  const tile = b.q('#view .rgrid [data-act="roadList"]');
+  ok("the Road tile shows the day of the road session", !!tile && tile.textContent === yday, tile && tile.textContent);
+  ok("one road session needs no count", !!tile && !/\+/.test(tile.textContent));
   b.win.close();
 }
 {

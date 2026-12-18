@@ -1595,7 +1595,7 @@ function diagram(exId){
 /* ============================================================
    STATE
    ============================================================ */
-const BUILD = "71";
+const BUILD = "72";
 /* the masthead and Setup show this as v3.4 — one number, formatted on the way out */
 const VERSION = (function(){ const n = String(BUILD).padStart(2, "0");
   return "v" + n.slice(0, -1) + "." + n.slice(-1); })();
@@ -2806,8 +2806,9 @@ function blockAlongside(i){
   /* road sessions are one tile between them, whichever kit */
   S.history.forEach(h=>{
     if(!isRoad(h) || recDay(h) < from) return;
-    const g = groups["road"] || (groups["road"] = {exId:"road", name:"Road", n:0, rounds:[], road:true});
+    const g = groups["road"] || (groups["road"] = {exId:"road", name:"Road", n:0, rounds:[], road:true, days:[]});
     g.n++;
+    g.days.push(recDay(h));
   });
   S.history.forEach(h=>{
     if(!h.open || !h.entries.length) return;
@@ -3652,7 +3653,8 @@ function viewHome(){
           'aria-label="' + esc(sessionTitle(rec.h)) + ' on ' + esc(shortDate(day)) + '">' +
           esc(shortDate(day)) +
           (late ? '<small>+' + (gap - 2) + ' day' + (gap - 2 > 1 ? "s" : "") + '</small>' : "") +
-          (away ? '<small>' + away + ' on the road</small>' : "") +
+          /* a gap bridged on the road is simply not late: the road session
+             shows by its own date in the Also row, not as a note here (v7.2) */
           (ill ? '<span class="sk">' + ill + ' sick day' + (ill > 1 ? "s" : "") + '</span>' : "") +
           '</button>';
       }else{
@@ -3685,8 +3687,14 @@ function viewHome(){
       continue;
     }
     if(g && g.road){
-      cells += '<button class="rgb" data-act="roadList" aria-label="Every road session">' +
-        '<span style="display:flex">' + icon("road", 14) + '</span>Road ' + g.n + '</button>';
+      /* the road tile reads by date like the boxes above it: the latest road
+         session's day, plus how many others there were in this block (v7.2) */
+      const days = g.days.slice().sort();
+      const last = days[days.length - 1];
+      const lab  = shortDate(last) + (g.n > 1 ? " +" + (g.n - 1) : "");
+      cells += '<button class="rgb" data-act="roadList" aria-label="' +
+        (g.n > 1 ? g.n + " road sessions, the latest on " : "Road session on ") + esc(shortDate(last)) + '">' +
+        '<span style="display:flex">' + icon("road", 14) + '</span>' + esc(lab) + '</button>';
       continue;
     }
     cells += g
