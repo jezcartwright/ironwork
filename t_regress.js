@@ -62,7 +62,7 @@ console.log("\nthe Rhythm grid");
 win.eval('S.current = null; pick = {open:false, sel:null, when:null, family:null}; addOpen = false; save();');
 tapTab("train");
 const grid = Array.from(D.querySelectorAll("#view .rgrid .rbx"));
-ok("nine-box grid is there", grid.length === 9, grid.length + " boxes");
+ok("twelve-box grid is there (v7.3: once through)", grid.length === 12, grid.length + " boxes");
 ok("the ALSO row is there", D.querySelectorAll("#view .rgrid .rgb").length === 3,
    D.querySelectorAll("#view .rgrid .rgb").length + " tiles");
 if(grid.length){

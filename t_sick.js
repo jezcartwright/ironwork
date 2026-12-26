@@ -172,9 +172,9 @@ console.log("\n7. two devices");
 
 console.log("\n8. the rhythm grid: a gap you were too ill to train through is not late, and it is red");
 {
-  /* block 45–53: 45 and 46 done, then ill, then 47 six days after 46 */
-  const s8 = st(47, 6);
-  s8.history.push(home(47, 0)); s8.sessionIndex = 48;
+  /* v7.3 cycle 36–47: 44 and 45 done, then ill, then 46 six days after 45 */
+  const s8 = st(46, 6);
+  s8.history.push(home(46, 0)); s8.sessionIndex = 47;
   s8.sick = [{day: ago(4), at: 1}, {day: ago(2), at: 2}];
   const b = await up(s8);
   const box = b.qa('#view .rgrid .rbx').find(x => /sick day/.test(x.textContent));
@@ -189,7 +189,7 @@ console.log("\n8. the rhythm grid: a gap you were too ill to train through is no
   b.win.close();
 }
 {
-  const s8 = st(47, 6); s8.history.push(home(47, 0)); s8.sessionIndex = 48;
+  const s8 = st(46, 6); s8.history.push(home(46, 0)); s8.sessionIndex = 47;
   const b = await up(s8);
   ok("the same gap with no sick days is still late", b.qa('#view .rgrid .rbx.late').some(x => /\+4 days/.test(x.textContent)));
   b.win.close();

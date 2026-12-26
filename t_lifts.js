@@ -97,19 +97,21 @@ console.log("\n3. the power clean, when Root reaches its third variation");
   b.win.close();
 }
 {
-  /* progression reads the clean's own range: 5 on every set is the top */
-  const b = await at(58);
+  /* progression reads the clean's own range: 5 on every set is the top.
+     v7.3: once through, so the clean next comes round at 67 (12 on from 55) */
+  const b = await at(67);
   const st = b.g("S");
   b.win.eval("S.history.push({key:'B', index:55, open:false, day:'2026-10-01', date:'2026-10-01T16:00:00.000Z', minutes:40," +
     "entries:[{slot:'deadlift', exId:'power-clean', track:'load', sets:[{w:60,r:5,done:true},{w:60,r:5,done:true},{w:60,r:5,done:true},{w:60,r:5,done:true}]}]});");
-  const sug = b.g("suggest(variantFor('deadlift',58), rxFor({slot:'deadlift',sets:4,lo:3,hi:6}, variantFor('deadlift',58)), 58)");
+  const sug = b.g("suggest(variantFor('deadlift',67), rxFor({slot:'deadlift',sets:4,lo:3,hi:6}, variantFor('deadlift',67)), 67)");
   ok("five on every set earns more load", sug.w === 62.5, JSON.stringify(sug));
   b.win.close();
 }
 {
-  const b = await at(46);
-  ok("until then Root keeps the rack pull", b.g("variantFor('deadlift', 46).id") === "rack-pull");
-  ok("which still uses the slot's own 3–6", JSON.stringify(b.g("rxFor({slot:'deadlift',sets:4,lo:3,hi:6}, variantFor('deadlift',46))")) ===
+  /* v7.3: the Root before 55 is 52, on the rack pull */
+  const b = await at(52);
+  ok("the Root before it is on the rack pull", b.g("variantFor('deadlift', 52).id") === "rack-pull");
+  ok("which still uses the slot's own 3–6", JSON.stringify(b.g("rxFor({slot:'deadlift',sets:4,lo:3,hi:6}, variantFor('deadlift',52))")) ===
      JSON.stringify({slot:"deadlift", sets:4, lo:3, hi:6}));
   b.win.close();
 }

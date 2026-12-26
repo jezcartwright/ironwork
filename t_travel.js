@@ -178,17 +178,17 @@ console.log("\n4. back at the rack");
 
 console.log("\n5. 90% on the barbell after a break, and full loads the time after");
 {
-  const st = homeState(40, 10);                 // session 37 (index 37, Root) was conv-deadlift at 60
+  const st = homeState(49, 10);                 // v7.3: 49 is the next Root on the conventional deadlift (37 + 12)
   const b = await signedIn(st);
   const lastRoot = b.g("S").history.filter(h => h.key === "B").slice(-1)[0];
   const w = lastRoot.entries[0].sets[0].w;
   b.click(b.q('#view [data-act="start"]'));
   const dl = b.g("S").current.entries.find(e => e.slot === "deadlift");
-  const ex = b.g("variantFor('deadlift', 40)");
+  const ex = b.g("variantFor('deadlift', 49)");
   ok("the deadlift slot is a barbell lift", ex.kind === "barbell", ex.kind);
   /* the suggestion is what the last Root earned, then 90% of it */
-  const full = b.g("suggest(variantFor('deadlift',40), {sets:4,lo:3,hi:6}, 40).w");
-  ok("prefilled at 90% of the full suggestion", Number(dl.sets[0].w) === b.g("roundLoad(" + full + "*0.9, variantFor('deadlift',40))"),
+  const full = b.g("suggest(variantFor('deadlift',49), {sets:4,lo:3,hi:6}, 49).w");
+  ok("prefilled at 90% of the full suggestion", Number(dl.sets[0].w) === b.g("roundLoad(" + full + "*0.9, variantFor('deadlift',49))"),
      dl.sets[0].w + " vs full " + full);
   ok("and the screen says why", b.v().indexOf("90% today") > -1);
   tickAll(b);
@@ -196,7 +196,7 @@ console.log("\n5. 90% on the barbell after a break, and full loads the time afte
   const rec = b.g("S").history.slice(-1)[0];
   ok("the record is marked", rec.ramp === true);
   /* the next Root: the 90% session is not the basis */
-  const nextFull = b.g("suggest(variantFor('deadlift',43), {sets:4,lo:3,hi:6}, 43).w");
+  const nextFull = b.g("suggest(variantFor('deadlift',61), {sets:4,lo:3,hi:6}, 61).w");
   ok("next time the full load returns", nextFull === full, nextFull + " vs " + full);
   ok("no ramp the next time, because the gap has closed", b.g("rampDue()") === false);
   b.win.close();

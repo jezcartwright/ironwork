@@ -1151,7 +1151,13 @@ const FOCUS_CUES = [
   "Find the first moment you want to stop, then complete two more clean reps."
 ];
 
-const ROTATE_EVERY = 3;   // cycles of A-B-C before variants advance (9 sessions)
+/* v7.3: once through. Each variation serves one Drive, one Root and one Reach,
+   then the next takes over, so a full cycle is 12 sessions and no exercise
+   comes back for about 24 days. Before, each variation stayed for three passes
+   (9 sessions), so every exercise came three times in a row. */
+const ROTATE_EVERY = 1;   // passes of Drive-Root-Reach before variants advance
+const CYCLE_ROWS = 4;     // variations in a pool: one row each in the rhythm grid
+const CYCLE = CYCLE_ROWS * 3 * ROTATE_EVERY;   // 12 sessions, every exercise once
 const DELOAD_EVERY = 16;  // sessions between deloads
 
 /* ============================================================
@@ -1595,7 +1601,7 @@ function diagram(exId){
 /* ============================================================
    STATE
    ============================================================ */
-const BUILD = "72";
+const BUILD = "73";
 /* the masthead and Setup show this as v3.4 — one number, formatted on the way out */
 const VERSION = (function(){ const n = String(BUILD).padStart(2, "0");
   return "v" + n.slice(0, -1) + "." + n.slice(-1); })();
@@ -2157,11 +2163,13 @@ function variantFor(slotId, sessionIndex){
   return pool[(auto + manual) % pool.length];
 }
 
+/* "New" now means never done before. Once through, every session is a change
+   from the last of its kind, so marking changes would mark everything. */
 function isNewVariant(slotId, sessionIndex){
-  if(sessionIndex < 3) return false;
-  const now = variantFor(slotId, sessionIndex), then = variantFor(slotId, sessionIndex - 3);
-  if(!now || !then) return false;
-  return now.id !== then.id;
+  const now = variantFor(slotId, sessionIndex);
+  if(!now || !S.history.some(isHome)) return false;
+  return !S.history.some(h => isHome(h) && typeof h.index === "number" && h.index < sessionIndex &&
+    (h.entries || []).some(e => e.exId === now.id));
 }
 
 function isDeload(i){ return i > 0 && i % DELOAD_EVERY === (DELOAD_EVERY - 1); }
@@ -2751,10 +2759,10 @@ function daysBetween(a, b){
   return Math.round((startOfDay(b) - startOfDay(a)) / 86400000);
 }
 
-/* the nine-session block the rotation is currently inside */
+/* the twelve-session cycle the rotation is currently inside */
 function blockBounds(i){
-  const start = Math.floor(i / (ROTATE_EVERY * 3)) * (ROTATE_EVERY * 3);
-  return {start: start, end: start + (ROTATE_EVERY * 3) - 1};
+  const start = Math.floor(i / CYCLE) * CYCLE;
+  return {start: start, end: start + CYCLE - 1};
 }
 
 /* programme sessions logged inside the block, keyed by session index */
@@ -3104,7 +3112,7 @@ function viewHistEx(){
       '<button class="mini" data-act="closeHist">Done</button>' +
     '</div>' +
     '<p class="lede" style="margin-top:8px">' + rows.length + ' in total' +
-      (openOnly && inBlock.length ? ' · ' + inBlock.length + ' since this block began, shaded below.' : '.') + '</p>' +
+      (openOnly && inBlock.length ? ' · ' + inBlock.length + ' since this cycle began, shaded below.' : '.') + '</p>' +
     '<div style="height:12px"></div>';
 
   rows.forEach(r=>{
@@ -3623,21 +3631,22 @@ function viewHome(){
     '</div></div>';
   }
 
-  /* ---- the nine-session block ---- */
+  /* ---- the twelve-session cycle ---- */
   const bb    = blockBounds(i);
   const bDone = blockSessions(i);
   const bAlso = blockAlongside(i);
   const nDone = Object.keys(bDone).length;
   const nAlso = bAlso.filter(g => !g.sick).reduce((n,g)=> n + g.n, 0);
   const nSick = bAlso.filter(g => g.sick).reduce((n,g)=> n + g.n, 0);
-  const varNo = Math.floor(cycleAt(bb.start) / ROTATE_EVERY) % 4;
 
   let cells = '<span class="rgl"></span>' +
     SESSIONS.map(x => '<span class="rgl">' + esc(x.title.toUpperCase()) + '</span>').join("");
 
   let prevDay = null;
-  for(let c = 0; c < ROTATE_EVERY; c++){
-    cells += '<span class="rgl">' + (c + 1) + '</span>';
+  for(let c = 0; c < CYCLE_ROWS; c++){
+    /* each row is one variation: the cycle starts on a multiple of 12, so
+       row 1 is always variation 1 */
+    cells += '<span class="rgl">Var ' + (c + 1) + '</span>';
     for(let p = 0; p < 3; p++){
       const n   = bb.start + c * 3 + p;
       const rec = bDone[n];
@@ -3682,7 +3691,7 @@ function viewHome(){
     }
     const g = bAlso[p];
     if(g && g.sick){
-      cells += '<div class="rgb sick" aria-label="' + g.n + ' sick days in this block">' +
+      cells += '<div class="rgb sick" aria-label="' + g.n + ' sick days in this cycle">' +
         '<span style="display:flex">' + icon("sick", 14) + '</span>Sick ' + g.n + '</div>';
       continue;
     }
@@ -3704,13 +3713,13 @@ function viewHome(){
   }
 
   html += '<div class="panel"><div class="pad">' +
-    '<p class="eyebrow">Rhythm · variation ' + (varNo + 1) + ' of 4</p>' +
-    '<h2 class="head">' + nDone + ' of 9 sessions' + (nAlso ? ' · ' + nAlso + ' alongside' : "") +
+    '<p class="eyebrow">Rhythm · one full cycle</p>' +
+    '<h2 class="head">' + nDone + ' of ' + CYCLE + ' sessions' + (nAlso ? ' · ' + nAlso + ' alongside' : "") +
       (nSick ? ' · <span class="redtxt">' + nSick + ' sick day' + (nSick > 1 ? "s" : "") + '</span>' : "") + '</h2>' +
     '<p class="lede" style="margin-top:4px">' +
-      (nDone >= 9 ? "Block complete. Everything advances next session."
-       : nDone === 0 ? "Nothing logged in this block yet."
-       : (9 - nDone) + " to go until every exercise advances" +
+      (nDone >= CYCLE ? "Cycle complete. The next one starts next session."
+       : nDone === 0 ? "Nothing logged in this cycle yet."
+       : (CYCLE - nDone) + " to go until the cycle starts again" +
          ", on " + esc(shortDate(dueDay(bb.end + 1))) + " at this cadence.") + '</p>' +
     '<div class="rgrid">' + cells + '</div>' +
     '<div class="rkey">' +
@@ -3719,7 +3728,7 @@ function viewHome(){
       (nSick ? '<span class="redtxt"><i style="background:var(--red)"></i>Sick</span>' : "") +
       '<span><i style="background:var(--orange-deep)"></i>Ran late</span>' +
     '</div>' +
-    '<p class="lede" style="font-size:12px;margin-top:10px">Nine sessions — each exercise three times — then every slot moves on. Road, aerobic and open sessions sit alongside and do not use a slot. A gap you trained through on the road, or were too ill to train through, is not late. Tap anything to look inside.</p>' +
+    '<p class="lede" style="font-size:12px;margin-top:10px">Twelve sessions, every exercise once, then the cycle starts again. Road, aerobic and open sessions sit alongside and do not use a slot. A gap you trained through on the road, or were too ill to train through, is not late. Tap anything to look inside.</p>' +
   '</div></div>';
 
   /* ---- totals ---- */
@@ -4201,6 +4210,72 @@ function drawCourseResults(){
   const box = document.getElementById("courseResults");
   if(box) box.innerHTML = courseResults(box.getAttribute("data-ctx") || "");
 }
+/* OpenGolfAPI's search answers {count, courses:[…]} and calls a course's name
+   course_name, which v7.2 and earlier read as name: every reply then failed
+   and read as "could not reach". Its search is a plain "contains" on the name,
+   so "Peacock Gap San Rafael" finds nothing; when the whole phrase misses, the
+   longest word is looked up and every word must then match name or town. */
+function courseFromApi(c){
+  const name = String(c.course_name || c.name || c.club_name || "").replace(/tm$/, "").trim();
+  if(!name) return null;
+  return {id: String(c.id), name: name, city: c.city || "", state: c.state || "",
+          par: Number(c.par) || null, holes: Number(c.holes) || null};
+}
+async function courseSearch(q){
+  const r = await fetch(GOLF_API + "/courses/search?q=" + encodeURIComponent(q) + "&limit=25");
+  if(!r.ok) throw new Error("lookup failed");
+  const d = await r.json();
+  return (d.courses || d.data || []).map(courseFromApi).filter(Boolean);
+}
+async function lookupCourses(q){
+  const words = q.toLowerCase().split(/\s+/).filter(w => w.length >= 3);
+  let found = await courseSearch(q.trim());
+  if(!found.length && words.length > 1){
+    const longest = words.slice().sort((a,b)=> b.length - a.length)[0];
+    found = (await courseSearch(longest)).filter(c =>
+      words.every(w => (c.name + " " + c.city).toLowerCase().indexOf(w) !== -1));
+  }
+  return found;
+}
+
+/* A course's tee sets: /v1/courses/{id}/tees, falling back to the fuller
+   course record at /api/v1/courses/{id}. The course record alone has no tees,
+   which is why v7.2 never filled them. Field names differ between the two, so
+   both spellings are read; a tee without its own par takes the course's. */
+const GOLF_API_FULL = "https://api.opengolfapi.org/api/v1";
+function teesFromApi(list, coursePar){
+  const raw = (list || []).map(t => ({
+    name: String(t.tee_name || t.name || t.tee_color || t.color || "").trim(),
+    female: /^(f|w|female|women|ladies)/i.test(String(t.gender || "")),
+    par: Number(t.par || t.par_total || t.total_par || coursePar || 0) || null,
+    yards: Number(t.total_yardage || t.yardage || t.total_yards || t.yards || t.length || 0) || null
+  })).filter(t => t.name);
+  /* the same colour played by men and women: tell them apart */
+  raw.forEach(t => { if(t.female && raw.some(o => o !== t && o.name === t.name)) t.name += " (W)"; });
+  const seen = {};
+  return raw.filter(t => seen[t.name] ? false : (seen[t.name] = true))
+            .map(t => ({name:t.name, par:t.par, yards:t.yards}));
+}
+async function loadTees(id, coursePar){
+  let tees = [], par = coursePar || null;
+  try{
+    const r = await fetch(GOLF_API + "/courses/" + encodeURIComponent(id) + "/tees");
+    if(r.ok){ const d = await r.json(); tees = teesFromApi(d.tees || d.data || (Array.isArray(d) ? d : []), par); }
+  }catch(e){}
+  if(!tees.length){
+    try{
+      const r = await fetch(GOLF_API_FULL + "/courses/" + encodeURIComponent(id));
+      if(r.ok){
+        const d = await r.json();
+        const c = d.course || d;
+        par = par || Number(c.par) || null;
+        tees = teesFromApi(c.tees || [], par);
+      }
+    }catch(e){}
+  }
+  return {tees: tees, par: par};
+}
+
 async function searchCourses(q){
   const seq = ++courseSeq;
   courseQ = q; courseErr = "";
@@ -4210,13 +4285,8 @@ async function searchCourses(q){
   courseHits = local; courseBusy = true; drawCourseResults();
   let hits = local, err = "";
   try{
-    const r = await fetch(GOLF_API + "/courses/search?q=" + encodeURIComponent(q));
-    if(!r.ok) throw new Error("lookup failed");
-    const d = await r.json();
-    const remote = (d.courses || []).slice(0, 8)
-      .filter(c => !local.some(l => l.name.toLowerCase() === c.name.toLowerCase()))
-      .map(c => ({id:c.id, name:c.name, city:c.city || "", state:c.state || "", par:c.par}));
-    hits = local.concat(remote);
+    const remote = await lookupCourses(q);
+    hits = local.concat(remote.filter(c => !local.some(l => l.name.toLowerCase() === c.name.toLowerCase())).slice(0, 8));
   }catch(e){
     err = "Could not reach the course lookup. You can still type it in.";
   }
@@ -4227,26 +4297,30 @@ async function searchCourses(q){
 
 async function pickCourse(entry, hit, ctx){
   const m = entry.meta || (entry.meta = {});
+  m.tee = null;
+  courseQ = ""; courseHits = []; courseErr = "";
   if(hit.local){
     const c = myCourses().find(x => "local:" + x.name === hit.id);
-    m.course = c.name; m.tees = c.tees || []; m.tee = null;
+    m.course = c.name; m.tees = c.tees || [];
+    if(c.par && !m.parManual) m.parManual = c.par;
+    /* remembered before its tees could be found: try once more */
+    if(!m.tees.length && c.apiId){
+      courseBusy = true; render();
+      const got = await loadTees(c.apiId, c.par);
+      courseBusy = false;
+      if(got.tees.length){ m.tees = got.tees; c.tees = got.tees; rememberCourse(c); }
+    }
   }else{
-    m.course = hit.name; m.tees = []; m.tee = null;
+    m.course = hit.name; m.tees = [];
     courseBusy = true; render();
-    try{
-      const r = await fetch(GOLF_API + "/courses/" + encodeURIComponent(hit.id));
-      const d = await r.json();
-      const src = d.tees || (d.course && d.course.tees) || [];
-      m.tees = src.map(t=>({
-        name: t.tee_name || t.name || t.color || "Tee",
-        par: Number(t.par_total || t.par || hit.par || 0) || null,
-        yards: Number(t.total_yards || t.yards || 0) || null
-      })).filter(t => t.name);
-    }catch(e){ courseErr = "Course found, but the tee details would not load."; }
+    const got = await loadTees(hit.id, hit.par);
     courseBusy = false;
-    rememberCourse({name:m.course, city:hit.city, state:hit.state, tees:m.tees});
+    m.tees = got.tees;
+    if(got.par && !m.tees.length) m.parManual = got.par;   /* no tee sets on file, but the par is */
+    if(!m.tees.length && !got.par) courseErr = "Course found, but its tees and par are not on file. Add them once below and they are remembered.";
+    rememberCourse({name:m.course, city:hit.city, state:hit.state, tees:m.tees, par:got.par || null, apiId:hit.id});
   }
-  courseQ = ""; courseHits = [];
+  if(m.tees.length === 1) m.tee = 0;   /* only one set of tees: it is the one */
   save(); render();
 }
 
@@ -4281,7 +4355,9 @@ function golfBlock(entry, ctx){
 
   out += '<p class="eyebrow">Course</p>' +
     '<div class="chosen"><b>' + esc(m.course) + '</b>' +
-    '<button class="mini" data-courseclear="' + ctx + '">Change</button></div>';
+    '<button class="mini" data-courseclear="' + ctx + '">Change</button></div>' +
+    (courseBusy ? '<p class="lede" style="font-size:12px;margin:8px 0 0">Finding the tees…</p>' : "") +
+    (courseErr && !courseBusy ? '<div class="warn" style="margin-top:8px">' + esc(courseErr) + '</div>' : "");
 
   /* tees carry the par */
   const tees = m.tees || [];
@@ -5277,7 +5353,7 @@ function handleClick(e){
 
   if(t.dataset.courseclear){
     const e = ctxEntry(t.dataset.courseclear);
-    if(e){ e.meta.course = null; e.meta.tees = []; e.meta.tee = null; courseQ = ""; courseHits = []; save(); render(); }
+    if(e){ e.meta.course = null; e.meta.tees = []; e.meta.tee = null; courseQ = ""; courseHits = []; courseErr = ""; save(); render(); }
     return;
   }
 
